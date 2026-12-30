@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, Float, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
@@ -52,6 +52,18 @@ class ReviewRun(Base) :
         String(2000),
         nullable=True,
     )
+
+    # Together with commit_sha these say exactly which diff was reviewed.
+    base_sha: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    base_branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    # "full" or "incremental"
+    mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    prompt_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    llm_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     pull_request : Mapped["PullRequest"] = relationship(
         back_populates="review_runs",

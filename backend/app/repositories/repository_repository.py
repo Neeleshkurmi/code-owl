@@ -1,8 +1,10 @@
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
+from app.models.github_installation import GitHubInstallation
 from app.models.repository import Repository
+from app.models.user import User
 
 
 class RepositoryRepository:
@@ -19,24 +21,42 @@ class RepositoryRepository:
 
         return repository
 
+    @staticmethod
+    def _visible_to(user: User):
+        """Repositories of the user's own account, and of installations linked
+        to the user."""
+        return Repository.installation.has(
+            or_(
+                GitHubInstallation.account_id == user.github_user_id,
+                GitHubInstallation.id.in_(
+                    [installation.id for installation in user.installations]
+                ),
+            )
+        )
+
     async def get_all(
         self,
         db: AsyncSession,
+        user: User,
     ) -> list[Repository]:
         result = await db.execute(
             select(Repository)
+            .where(self._visible_to(user))
+            .order_by(Repository.id)
         )
 
         return list(result.scalars().all())
 
-    async def get_by_id(
+    async def get_visible(
         self,
         db: AsyncSession,
+        user: User,
         repository_id: int,
     ) -> Repository | None:
         result = await db.execute(
             select(Repository).where(
-                Repository.id == repository_id
+                Repository.id == repository_id,
+                self._visible_to(user),
             )
         )
 
@@ -81,42 +101,36 @@ class RepositoryRepository:
         url: str,
     ) -> Repository:
 
-        existing = await self.get_by_installation_and_github_repo_id(
-            db=db,
-            installation_id=installation_id,
-            github_repo_id=github_repo_id,
-        )
+        existing = await self.get_by_github_repo_id(db, github_repo_id)
 
-        if existing is not None:
-            return existing
-
-        repository = Repository(
-            github_repo_id=github_repo_id,
-            installation_id=installation_id,
-            name=name,
-            full_name=full_name,
-            owner=owner,
-            url=url,
-        )
-
-        try:
-            async with db.begin_nested():
-                db.add(repository)
-                await db.flush()
-
-        except IntegrityError:
-            existing = await self.get_by_installation_and_github_repo_id(
-                db=db,
-                installation_id=installation_id,
+        if existing is None:
+            repository = Repository(
                 github_repo_id=github_repo_id,
+                installation_id=installation_id,
+                name=name,
+                full_name=full_name,
+                owner=owner,
+                url=url,
             )
+            try:
+                async with db.begin_nested():
+                    db.add(repository)
+                    await db.flush()
+                await db.commit()
+                return repository
+            except IntegrityError:
+                # Another worker created it first.
+                existing = await self.get_by_github_repo_id(db, github_repo_id)
+                if existing is None:
+                    raise
 
-            if existing is None:
-                raise
-
-            return existing
-
+        # Reinstalling the App gives a new installation, and repositories can be
+        # renamed or moved to another owner.
+        existing.installation_id = installation_id
+        existing.name = name
+        existing.full_name = full_name
+        existing.owner = owner
+        existing.url = url
         await db.commit()
-        await db.refresh(repository)
 
-        return repository
+        return existing

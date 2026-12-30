@@ -77,6 +77,9 @@ Signing into the dashboard identifies a user. Access to repositories and GitHub 
 
 The backend uses FastAPI and asynchronous database access. PostgreSQL stores application state, while the queue abstraction supports asynchronous processing. Redis is available for local queue processing, with Vercel Queue used for production deployment.
 
+For the queue, the agents, codebase context, measurements and Docker setup, see
+[the review pipeline](backend/REVIEW_PIPELINE.md).
+
 ## Architecture
 
 | Layer | Technology | Responsibility |
@@ -210,7 +213,7 @@ OAuth callback URLs must match the registered GitHub configuration. Local and pr
 - **Live application:** [owl.neeleshdev.me](https://owl.neeleshdev.me)
 - **Source repository:** [Neeleshkurmi/code-owl](https://github.com/Neeleshkurmi/code-owl)
 - **API reference:** available through the running FastAPI `/docs` endpoint
-- **Architecture and design notes:** *Add resource documentation link*
+- **Architecture and design notes:** [backend/REVIEW_PIPELINE.md](backend/REVIEW_PIPELINE.md)
 - **Setup and deployment guide:** *Add setup documentation link*
 - **GitHub App configuration:** *Add integration documentation link*
 

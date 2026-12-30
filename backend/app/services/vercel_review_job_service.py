@@ -1,18 +1,18 @@
 from vercel.queue import send
 
+from app.schemas.job import ReviewJob
+
 
 class VercelReviewJobService:
 
     QUEUE_NAME = "code-owl-review-jobs"
 
-    async def enqueue(
-        self,
-        review_run_id: int,
-    ) -> str | None:
-
-        return await send(
+    async def enqueue(self, job: ReviewJob) -> bool:
+        # The queue drops a repeated key itself, so there is no "already seen"
+        # answer to pass on.
+        await send(
             self.QUEUE_NAME,
-            {
-                "review_run_id": review_run_id,
-            },
+            job.model_dump(),
+            idempotency_key=job.delivery_id,
         )
+        return True

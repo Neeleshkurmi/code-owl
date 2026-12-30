@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
@@ -14,12 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.database import get_db
-from app.models.github_installation import GitHubInstallation
 from app.models.oauth_login_code import OAuthLoginCode
 from app.models.user import User
-
-import logging
-
 
 logger = logging.getLogger(__name__)
 
@@ -129,9 +126,9 @@ async def github_callback(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="GitHub OAuth is not configured.",
         )
-
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
+            # 1. Exchange OAuth code for access token
             token_response = await client.post(
                 "https://github.com/login/oauth/access_token",
                 headers={"Accept": "application/json"},
@@ -158,6 +155,7 @@ async def github_callback(
                 "X-GitHub-Api-Version": "2022-11-28",
             }
 
+            # 2. Fetch GitHub profile
             profile_response = await client.get(
                 "https://api.github.com/user",
                 headers=github_headers,
@@ -165,6 +163,7 @@ async def github_callback(
             profile_response.raise_for_status()
             profile = profile_response.json()
 
+            # 3. Fetch email if not included in profile
             email = profile.get("email")
             if not email:
                 emails_response = await client.get(
@@ -182,26 +181,23 @@ async def github_callback(
                         None,
                     )
 
-                installations = []
+            # # 4. Installation lookup is optional
+            # installations = []
+            # installations_response = await client.get(
+            #     f"{settings.github_api_url}/user/installations?per_page=100",
+            #     headers=github_headers,
+            # )
 
-                installations_response = await client.get(
-                    f"{settings.github_api_url}/user/installations?per_page=100",
-                    headers={
-                        "Authorization": f"Bearer {access_token}",
-                        "Accept": "application/vnd.github+json",
-                        "X-GitHub-Api-Version": "2022-11-28",
-                    },
-                )
-
-                if installations_response.is_success:
-                    installations = installations_response.json().get("installations", [])
-                else:
-                    logger.warning(
-                        "Could not fetch GitHub App installations: status=%s response=%s",
-                        installations_response.status_code,
-                        installations_response.text,
-                    )
-
+            # if installations_response.is_success:
+            #     installations = installations_response.json().get(
+            #         "installations", []
+            #     )
+            # else:
+            #     logger.warning(
+            #         "Could not fetch GitHub App installations: status=%s response=%s",
+            #         installations_response.status_code,
+            #         installations_response.text,
+            #     )
 
     except HTTPException:
         raise
@@ -242,27 +238,30 @@ async def github_callback(
         user.email = email
         user.avatar_url = profile.get("avatar_url")
 
-    # Associate only installations GitHub confirms this user can access.
-    allowed_installation_ids = {
-        item.get("id")
-        for item in installation_items
-        if isinstance(item.get("id"), int)
-    }
+    # # Associate only installations GitHub confirms this user can access.
 
-    if allowed_installation_ids:
-        result = await db.execute(
-            select(GitHubInstallation).where(
-                GitHubInstallation.github_installation_id.in_(
-                    allowed_installation_ids
-                ),
-                GitHubInstallation.is_active.is_(True),
-            )
-        )
-        known_installations = result.scalars().all()
-        existing_ids = {item.id for item in user.installations}
-        for installation in known_installations:
-            if installation.id not in existing_ids:
-                user.installations.append(installation)
+    # installation_items = [
+    #     item["id"]
+    #     for item in installations
+    #     if isinstance(item.get("id"), int)
+    # ]
+
+    # allowed_installation_ids = set(installation_items)
+
+    # if allowed_installation_ids:
+    #     result = await db.execute(
+    #         select(GitHubInstallation).where(
+    #             GitHubInstallation.github_installation_id.in_(
+    #                 allowed_installation_ids
+    #             ),
+    #             GitHubInstallation.is_active.is_(True),
+    #         )
+    #     )
+    #     known_installations = result.scalars().all()
+    #     existing_ids = {item.id for item in user.installations}
+    #     for installation in known_installations:
+    #         if installation.id not in existing_ids:
+    #             user.installations.append(installation)
 
     raw_login_code = secrets.token_urlsafe(32)
     login_code = OAuthLoginCode(

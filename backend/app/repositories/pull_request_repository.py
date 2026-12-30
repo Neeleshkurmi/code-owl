@@ -12,7 +12,6 @@ class PullRequestRepository:
         pull_request_id: int,
     ) -> PullRequest | None:
 
-        print("Fetching PullRequest by internal ID", end='\n\n')
         result = await db.execute(
             select(PullRequest).where(
                 PullRequest.id == pull_request_id
@@ -27,7 +26,6 @@ class PullRequestRepository:
             github_pr_id : int,
         ) -> PullRequest | None:
 
-            print("Fetching PullRequest by GitHub PR ID")
     
             result = await db.execute(
                 select(PullRequest).where(

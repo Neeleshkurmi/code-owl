@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 
 from app.models.repository import Repository
+from app.models.user import User
 from app.repositories.repository_repository import RepositoryRepository
 from app.schemas.repository import RepositoryCreate
 
@@ -49,16 +50,19 @@ class RepositoryService :
     async def get_repositories(
               self, 
               db : AsyncSession,
+              user : User,
     ) -> list[Repository] :
-        return await self.repository_repository.get_all(db)
+        return await self.repository_repository.get_all(db, user)
 
     async def get_repository(
             self,
             db : AsyncSession,
+            user : User,
             repository_id : int,
     ) -> Repository | None : 
 
-        return await self.repository_repository.get_by_id(
+        return await self.repository_repository.get_visible(
             db,
+            user,
             repository_id
         )

@@ -1,0 +1,18 @@
+groups:
+  - name: code-owl
+    rules:
+      - alert: ReviewsAreSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(codeowl_review_seconds_bucket{size=~"<=100|<=500"}[30m]))) > 60
+        for: 10m
+        annotations: { summary: "p95 review time is above 60 seconds for diffs up to 500 lines" }
+      - alert: QueueIsStuck
+        expr: max(codeowl_queue_oldest_seconds) > 600
+        for: 5m
+        annotations: { summary: "A job has waited more than 10 minutes" }
+      - alert: JobsGivenUp
+        expr: max(codeowl_dead_letter_depth) > 0
+        annotations: { summary: "Reviews failed on every attempt; see the codeowl:jobs:dead stream" }
+      - alert: WebhookIsSlow
+        expr: histogram_quantile(0.99, sum by (le) (rate(codeowl_webhook_seconds_bucket[10m]))) > 1
+        for: 5m
+        annotations: { summary: "p99 webhook response time is above 1 second" }

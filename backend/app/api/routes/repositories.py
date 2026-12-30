@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, status, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes.auth import get_current_user
 from app.db.database import get_db
+from app.models.user import User
 from app.repositories.repository_repository import RepositoryRepository
 from app.schemas.repository import RepositoryCreate, RepositoryResponse
 from app.services.repository_service import RepositoryService
@@ -37,9 +39,10 @@ async def create_repository(
     response_model=list[RepositoryResponse],
 )
 async def get_repositories(
-    db : AsyncSession = Depends(get_db)
+    db : AsyncSession = Depends(get_db),
+    user : User = Depends(get_current_user),
 ) : 
-    return await repository_service.get_repositories(db)
+    return await repository_service.get_repositories(db, user)
 
 @router.get(
     "/{repository_id}",
@@ -47,10 +50,12 @@ async def get_repositories(
 )
 async def get_repository(
     repository_id : int,
-    db : AsyncSession = Depends(get_db)
+    db : AsyncSession = Depends(get_db),
+    user : User = Depends(get_current_user),
 ) : 
     repository = await repository_service.get_repository(
         db,
+        user,
         repository_id
     )
 

@@ -1,3 +1,4 @@
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.github_installation import GitHubInstallation
@@ -45,7 +46,18 @@ class GitHubInstallationService:
             is_active=True,
         )
 
-        return await self.repository.create(
-            db=db,
-            installation=installation,
-        )
+        try:
+            return await self.repository.create(
+                db=db,
+                installation=installation,
+            )
+        except IntegrityError:
+            # Another worker saw this installation first.
+            await db.rollback()
+            existing = await self.repository.get_by_github_installation_id(
+                db,
+                github_installation_id,
+            )
+            if existing is None:
+                raise
+            return existing

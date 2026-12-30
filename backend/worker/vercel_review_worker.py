@@ -1,12 +1,12 @@
-from pydantic import BaseModel
 from vercel.queue import subscribe
 
+from app.core.logging import configure_logging, delivery_id_var
 from app.db.database import AsyncSessionLocal
-from worker.review_processor import process_review_run
+from app.schemas.job import ReviewJob
+from worker.review_processor import ReviewProcessor
 
-
-class ReviewJobPayload(BaseModel):
-    review_run_id: int
+configure_logging()
+processor = ReviewProcessor()
 
 
 @subscribe(
@@ -15,18 +15,10 @@ class ReviewJobPayload(BaseModel):
     retry_after=60,
     max_attempts=3,
 )
-async def process_review_job(message: ReviewJobPayload) -> None:
+async def process_review_job(message: ReviewJob) -> None:
 
-    review_run_id = message.review_run_id
-
-    print(
-        f"Processing ReviewRun {review_run_id}",
-        flush=True,
-    )
+    delivery_id_var.set(message.delivery_id)
 
     async with AsyncSessionLocal() as db:
 
-        await process_review_run(
-            db=db,
-            review_run_id=review_run_id,
-        )
+        await processor.process(db, message)

@@ -1,5 +1,3 @@
-from datetime import datetime, timedelta
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,17 +47,21 @@ class ReviewRunRepository:
         )
 
         return result.scalar_one_or_none()
-    async def get_stale_running_runs(
+
+    async def get_last_completed(
         self,
         db: AsyncSession,
-        stale_before: datetime,
-    ) -> list[ReviewRun]:
+        pull_request_id: int,
+    ) -> ReviewRun | None:
 
         result = await db.execute(
-            select(ReviewRun).where(
-                ReviewRun.status == "RUNNING",
-                ReviewRun.started_at < stale_before,
+            select(ReviewRun)
+            .where(
+                ReviewRun.pull_request_id == pull_request_id,
+                ReviewRun.status == "COMPLETED",
             )
+            .order_by(ReviewRun.completed_at.desc())
+            .limit(1)
         )
 
-        return list(result.scalars().all())
+        return result.scalar_one_or_none()

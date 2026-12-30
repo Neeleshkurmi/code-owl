@@ -1,0 +1,129 @@
+# API, worker, storage and monitoring. Secrets come from .env.
+#   docker compose up --build
+#   docker compose --profile ollama up --build    to run Ollama here as well
+name: code-owl
+
+x-app: &app
+  build: .
+  image: code-owl
+  env_file: .env
+  restart: unless-stopped
+  environment: &app-env
+    DATABASE_URL: postgresql+asyncpg://codeowl:codeowl@postgres:5432/codeowl
+    ALEMBIC_DATABASE_URL: postgresql+psycopg://codeowl:codeowl@postgres:5432/codeowl
+    DATABASE_SSL: disable
+    DB_POOL_SIZE: "10"
+    REDIS_URL: redis://redis:6379/0
+    REVIEW_QUEUE_BACKEND: redis
+    METRICS_ENABLED: "true"
+    METRICS_TOKEN: ${METRICS_TOKEN:?Set METRICS_TOKEN in .env}
+    LLM_BACKEND: ${LLM_BACKEND:-openai}
+    LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-120b}
+    # Ollama on this computer. With the "ollama" profile: http://ollama:11434
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    RAG_ENABLED: ${RAG_ENABLED:-true}
+    # "onnx" runs on the CPU in the worker, so no GPU or Ollama is needed.
+    EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-onnx}
+    CHROMA_HOST: chroma
+    CHROMA_PORT: "8000"
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
+services:
+  migrate:
+    <<: *app
+    command: alembic upgrade head
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    <<: *app
+    command: python -m worker.review_worker
+    # Time to finish running reviews when stopped.
+    stop_grace_period: 2m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      chroma: { condition: service_started }
+
+  redeliver:
+    <<: *app
+    command: python -m worker.redeliver
+    depends_on:
+      api: { condition: service_started }
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: codeowl
+      POSTGRES_PASSWORD: codeowl
+      POSTGRES_DB: codeowl
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "codeowl"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Queued jobs and seen delivery IDs survive a restart.
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    restart: unless-stopped
+    volumes: ["chroma:/data"]
+
+  ollama:
+    image: ollama/ollama
+    profiles: [ollama]
+    restart: unless-stopped
+    environment:
+      OLLAMA_NUM_PARALLEL: "3"
+    volumes: ["ollama:/root/.ollama"]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    # No login of its own, so it is not published. Use Grafana to query it.
+    secrets: [metrics_token]
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3001:3000"]
+
+secrets:
+  metrics_token:
+    environment: METRICS_TOKEN
+
+volumes:
+  postgres:
+  redis:
+  chroma:
+  ollama:
+  prometheus:
