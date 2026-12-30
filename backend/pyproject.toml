@@ -72,7 +72,17 @@ dependencies = [
     "xxhash==4.0.1",
     "zstandard==0.25.0",
     "vercel-queue==0.9.0",
+    "prometheus-client==0.27.0",
+    "langchain-ollama==1.2.0",
+    "ollama==0.6.5",
 ]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+pythonpath = ["."]
 
 [[tool.vercel.subscribers]]
 entrypoint = "worker.vercel_review_worker:process_review_job"

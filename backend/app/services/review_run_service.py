@@ -65,6 +65,7 @@ class ReviewRunService :
             review_run : ReviewRun,
     ) -> ReviewRun : 
         review_run.status = "RUNNING"
+        review_run.error_message = None
         review_run.started_at = datetime.utcnow()
 
         await db.commit()
@@ -75,10 +76,11 @@ class ReviewRunService :
     async def mark_completed(
             self,
             db : AsyncSession,
-            review_run : ReviewRun
+            review_run : ReviewRun,
+            partial : bool = False,
     ) -> ReviewRun : 
 
-        review_run.status = "COMPLETED"
+        review_run.status = "PARTIAL" if partial else "COMPLETED"
         review_run.completed_at = datetime.utcnow()
 
         await db.commit()
@@ -94,7 +96,7 @@ class ReviewRunService :
     ) -> ReviewRun : 
 
         review_run.status = "FAILED"
-        review_run.error_message = error_message
+        review_run.error_message = error_message[:2000]
         review_run.completed_at = datetime.utcnow()
 
         await db.commit()
@@ -102,15 +104,16 @@ class ReviewRunService :
 
         return review_run
 
-    async def reset_to_pending(
-        self,
-        db: AsyncSession,
-        review_run: ReviewRun,
-    ) -> ReviewRun:
+    async def mark_skipped(
+            self,
+            db : AsyncSession,
+            review_run : ReviewRun,
+            reason : str,
+    ) -> ReviewRun :
 
-        review_run.status = "PENDING"
-        review_run.started_at = None
-        review_run.error_message = None
+        review_run.status = "SKIPPED"
+        review_run.error_message = reason[:2000]
+        review_run.completed_at = datetime.utcnow()
 
         await db.commit()
         await db.refresh(review_run)

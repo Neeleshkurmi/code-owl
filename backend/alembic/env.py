@@ -12,6 +12,7 @@ from app.models.review_findings import ReviewFinding
 from app.models.review_run import ReviewRun
 from app.models.oauth_login_code import OAuthLoginCode
 from app.models.user import User
+from app.models.billing import CreditAccount, CreditEntry, PaymentOrder
 from app.core.config import settings
 
 from alembic import context

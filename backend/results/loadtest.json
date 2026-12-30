@@ -1,0 +1,23 @@
+{
+  "pull_requests": 50,
+  "deliveries_sent_at_once": 150,
+  "accepted": 50,
+  "duplicates_ignored": 100,
+  "errors": 0,
+  "webhook_ms": {
+    "p50": 214,
+    "p99": 334,
+    "max": 338
+  },
+  "worker_killed_after_reviews": 10,
+  "reviews_posted": 50,
+  "pull_requests_reviewed": 50,
+  "pull_requests_reviewed_twice": 0,
+  "seconds_until_all_reviewed": 17.9,
+  "setup": {
+    "workers": 3,
+    "reviews_per_worker": 4,
+    "machine": "4 CPUs, Linux",
+    "github_and_model": "fake: 0.05-0.3 s per GitHub call, 0.5-2 s per model call"
+  }
+}

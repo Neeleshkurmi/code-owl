@@ -17,10 +17,10 @@ engine = create_async_engine(
     echo=settings.debug,
     connect_args={
         "statement_cache_size": 0,
-        "ssl": "require",
+        "ssl": settings.database_ssl,
     },
-    pool_size=1,
-    max_overflow=0,
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
 )
 
 

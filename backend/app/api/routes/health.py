@@ -14,3 +14,4 @@ async def health_check(db : AsyncSession = Depends(get_db)) :
         "status" : "ok",
         "database" : result.scalar(),
     }
+

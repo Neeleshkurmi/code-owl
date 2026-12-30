@@ -13,6 +13,7 @@ class GitHubAppAuth:
         self.base_url = settings.github_api_url
         formatted_key = settings.github_app_private_key.replace(r"\n", "\n")
         self.private_key = formatted_key.encode()
+        self._tokens: dict[int, tuple[str, datetime]] = {}
 
     def generate_jwt(self) -> str:
         now = datetime.now(timezone.utc)
@@ -33,6 +34,11 @@ class GitHubAppAuth:
         self,
         installation_id: int,
     ) -> str:
+        # Tokens last an hour. Reuse one until five minutes before it expires.
+        cached = self._tokens.get(installation_id)
+        if cached and cached[1] > datetime.now(timezone.utc) + timedelta(minutes=5):
+            return cached[0]
+
         app_jwt = self.generate_jwt()
 
         url = (
@@ -46,7 +52,7 @@ class GitHubAppAuth:
             "X-GitHub-Api-Version": "2022-11-28",
         }
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=20) as client:
             response = await client.post(
                 url,
                 headers=headers,
@@ -55,6 +61,12 @@ class GitHubAppAuth:
         response.raise_for_status()
 
         data = response.json()
+
+        if data.get("expires_at"):
+            self._tokens[installation_id] = (
+                data["token"],
+                datetime.fromisoformat(data["expires_at"].replace("Z", "+00:00")),
+            )
 
         return data["token"]
 
@@ -75,7 +87,7 @@ class GitHubAppAuth:
             "X-GitHub-Api-Version": "2022-11-28",
         }
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=20) as client:
             response = await client.get(
                 url,
                 headers=headers,
