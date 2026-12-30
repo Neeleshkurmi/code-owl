@@ -65,10 +65,12 @@ async def get_billing(
                 "github_account_id": number,
                 "login": name,
                 "balance": saved[number].balance if number in saved else 0,
-                "activated": number in saved and saved[number].activated_at is not None,
+                "activated": not settings.billing_required
+                or (number in saved and saved[number].activated_at is not None),
             }
             for number, name in names.items()
         ],
+        "billing_required": settings.billing_required,
         "credits_per_review": settings.credits_per_review,
         "currency": settings.billing_currency,
         "packs": [

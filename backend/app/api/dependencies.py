@@ -3,6 +3,7 @@ from functools import lru_cache
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.github_app import GitHubAppAuth
 from app.core.github_client import GitHubClient
 from app.db.database import get_db
@@ -20,6 +21,8 @@ async def paid_installations(user: User, db: AsyncSession) -> list[GitHubInstall
     """The user's installations whose account has added credits. 402 before the
     first top-up, so that nobody uses the app without paying."""
     installations = await list_installations(db, user)
+    if not settings.billing_required:
+        return installations
     accounts = {user.github_user_id, *(item.account_id for item in installations)}
     paid = await activated_accounts(db, list(accounts))
     if not paid:
