@@ -65,6 +65,9 @@ class ReviewRun(Base) :
     llm_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    # Credits held for this run. Back to 0 when it is refunded.
+    credits_charged: Mapped[int] = mapped_column(default=0, server_default="0")
+
     pull_request : Mapped["PullRequest"] = relationship(
         back_populates="review_runs",
     )

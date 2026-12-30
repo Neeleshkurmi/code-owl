@@ -13,10 +13,13 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.dependencies import get_github
 from app.core.config import settings
+from app.core.github_client import GitHubClient
 from app.db.database import get_db
 from app.models.oauth_login_code import OAuthLoginCode
 from app.models.user import User
+from app.services.github_access import administered_orgs, link_installations
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +72,7 @@ async def github_login():
     params = {
         "client_id": settings.github_oauth_app_client_id,
         "redirect_uri": settings.github_oauth_redirect_uri,
-        "scope": "read:user user:email",
+        "scope": "read:user user:email read:org",
         "state": state,
     }
 
@@ -97,6 +100,7 @@ async def github_callback(
     state: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
+    github: GitHubClient = Depends(get_github),
 ):
     frontend_url = _frontend_url()
 
@@ -181,23 +185,10 @@ async def github_callback(
                         None,
                     )
 
-            # # 4. Installation lookup is optional
-            # installations = []
-            # installations_response = await client.get(
-            #     f"{settings.github_api_url}/user/installations?per_page=100",
-            #     headers=github_headers,
-            # )
-
-            # if installations_response.is_success:
-            #     installations = installations_response.json().get(
-            #         "installations", []
-            #     )
-            # else:
-            #     logger.warning(
-            #         "Could not fetch GitHub App installations: status=%s response=%s",
-            #         installations_response.status_code,
-            #         installations_response.text,
-            #     )
+            # 4. Organisations the user administers
+            orgs = await administered_orgs(
+                client, "https://api.github.com", github_headers
+            )
 
     except HTTPException:
         raise
@@ -238,30 +229,18 @@ async def github_callback(
         user.email = email
         user.avatar_url = profile.get("avatar_url")
 
-    # # Associate only installations GitHub confirms this user can access.
-
-    # installation_items = [
-    #     item["id"]
-    #     for item in installations
-    #     if isinstance(item.get("id"), int)
-    # ]
-
-    # allowed_installation_ids = set(installation_items)
-
-    # if allowed_installation_ids:
-    #     result = await db.execute(
-    #         select(GitHubInstallation).where(
-    #             GitHubInstallation.github_installation_id.in_(
-    #                 allowed_installation_ids
-    #             ),
-    #             GitHubInstallation.is_active.is_(True),
-    #         )
-    #     )
-    #     known_installations = result.scalars().all()
-    #     existing_ids = {item.id for item in user.installations}
-    #     for installation in known_installations:
-    #         if installation.id not in existing_ids:
-    #             user.installations.append(installation)
+    # Link the installations of Code Owl on their account and organisations.
+    # GET /user/installations would be shorter, but GitHub refuses it for tokens
+    # of an OAuth App, so the lookup uses the GitHub App's own key.
+    await db.commit()
+    try:
+        await link_installations(db, github, user, orgs)
+        await db.commit()
+    except httpx.HTTPError:
+        # Login still works, with the links of last time.
+        logger.exception("Could not link the installations")
+        await db.rollback()
+        await db.refresh(user)
 
     raw_login_code = secrets.token_urlsafe(32)
     login_code = OAuthLoginCode(

@@ -5,7 +5,9 @@ from app.api.routes.health import router as health_router
 from app.core.config import settings
 from app.api.routes.repositories import router as repositories_router
 from app.api.routes.webhooks import router as webhook_router
-from app.api.routes.reviews import router as reviews_router
+from app.api.routes.billing import router as billing_router
+from app.api.routes.billing import webhook_router as payment_webhook_router
+from app.api.routes.installations import router as installations_router
 from app.api.routes.auth import get_current_user, router as auth_router
 from app.api.routes.metrics import router as metrics_router
 
@@ -36,11 +38,13 @@ login_required = [Depends(get_current_user)]
 
 app.include_router(health_router, dependencies=login_required)
 app.include_router(repositories_router, dependencies=login_required)
-app.include_router(reviews_router, dependencies=login_required)
+app.include_router(installations_router, dependencies=login_required)
+app.include_router(billing_router, dependencies=login_required)
 
-# These check the caller in their own way: the webhook by GitHub's signature,
-# metrics by METRICS_TOKEN, and the login routes are how a user gets a token.
+# These check the caller in their own way: the webhooks by the signature of
+# GitHub or Razorpay, metrics by METRICS_TOKEN, and the login routes are how a user gets a token.
 app.include_router(webhook_router)
+app.include_router(payment_webhook_router)
 app.include_router(metrics_router)
 app.include_router(auth_router)
 

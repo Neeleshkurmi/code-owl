@@ -1,6 +1,7 @@
 import httpx
 import pytest
 
+from app.api.dependencies import get_github
 from app.api.routes.auth import _make_access_token
 from app.core.metrics import start_metrics_server
 from app.main import app
@@ -48,6 +49,8 @@ async def test_every_endpoint_refuses_strangers(db):
     assert checked >= {
         "/", "/health", "/metrics", "/api/v1/webhooks/github", "/api/v1/auth/me",
         "/api/v1/repositories", "/api/v1/repositories/{repository_id}",
+        "/api/v1/installations", "/api/v1/billing", "/api/v1/billing/orders",
+        "/api/v1/billing/webhook",
     }  # fmt: skip
 
 
@@ -73,14 +76,29 @@ async def users(db):
     return made
 
 
+class GitHub:
+    async def list_installation_repositories(self, installation_id):
+        raise httpx.ConnectError("GitHub is down")
+
+
 async def test_users_see_only_their_own_repositories(users):
     (mine, headers), (theirs, _) = users
+    app.dependency_overrides[get_github] = GitHub
     async with client() as http:
         listed = (await http.get("/api/v1/repositories", headers=headers)).json()
         assert [r["full_name"] for r in listed] == ["user1/r1"]
         assert (await http.get(f"/api/v1/repositories/{mine}", headers=headers)).status_code == 200
         assert (await http.get(f"/api/v1/repositories/{theirs}", headers=headers)).status_code == 404
+        for part in ("pull-requests", "reviews"):
+            url = f"/api/v1/repositories/{theirs}/{part}"
+            assert (await http.get(url, headers=headers)).status_code == 404
         assert (await http.get("/health", headers=headers)).json()["status"] == "ok"
+
+
+@pytest.fixture(autouse=True)
+def _overrides():
+    yield
+    app.dependency_overrides.clear()
 
 
 async def test_metrics_token(db):

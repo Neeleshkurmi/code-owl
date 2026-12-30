@@ -30,6 +30,10 @@ os.environ.update(
     JOB_HEARTBEAT_SECONDS="1",
     METRICS_ENABLED="true",
     METRICS_TOKEN="metrics-secret",
+    RAZORPAY_KEY_ID="rzp_test",
+    RAZORPAY_KEY_SECRET="key-secret",
+    RAZORPAY_WEBHOOK_SECRET="hook-secret",
+    CREDIT_PACKS="50:19900,200:69900",
 )
 
 import pytest  # noqa: E402
@@ -38,6 +42,7 @@ from app.core.redis import redis_client  # noqa: E402
 from app.db.database import AsyncSessionLocal, Base, engine  # noqa: E402
 from app.models import oauth_login_code, user  # noqa: E402, F401
 from app.schemas.job import ReviewJob  # noqa: E402
+from app.services.credits import grant  # noqa: E402
 
 
 @pytest.fixture
@@ -53,6 +58,8 @@ async def db():
         await connection.run_sync(Base.metadata.drop_all)
         await connection.run_sync(Base.metadata.create_all)
     async with AsyncSessionLocal() as session:
+        for account in (1, 2):
+            await grant(session, account, 100)
         yield session
 
 

@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 
@@ -8,8 +9,10 @@ from redis.exceptions import RedisError
 from app.core import metrics
 from app.core.github import verify_github_signature
 from app.core.logging import configure_logging, delivery_id_var
+from app.db.database import AsyncSessionLocal
 from app.schemas.github import GitHubPullRequestEvent
 from app.schemas.job import ReviewJob
+from app.services.github_access import record_installation_event
 from app.services.review_queue import get_review_job_service
 
 configure_logging()
@@ -55,7 +58,14 @@ async def _accept(request: Request) -> tuple[str, dict]:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Missing X-GitHub-Delivery")
     delivery_id_var.set(delivery_id)
 
-    if request.headers.get("X-GitHub-Event") != "pull_request":
+    event_name = request.headers.get("X-GitHub-Event")
+    if event_name == "installation":
+        # Rare, and safe to repeat, so it needs no queue.
+        async with AsyncSessionLocal() as db:
+            await record_installation_event(db, json.loads(payload))
+        return "installation", {"received": True, "queued": False}
+
+    if event_name != "pull_request":
         return "ignored", {"received": True, "queued": False, "reason": "Unsupported event"}
 
     try:

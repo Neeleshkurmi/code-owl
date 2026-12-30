@@ -64,6 +64,34 @@ class GitHubClient:
                 return items
             page += 1
 
+    async def find_installation(self, account: str, kind: str = "users") -> dict | None:
+        """The App's installation on an account, if there is one. `kind` is "users" or "orgs"."""
+        headers = {
+            "Authorization": f"Bearer {self.github_app_auth.generate_jwt()}",
+            "Accept": JSON,
+        }
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.get(
+                f"{self.base_url}/{kind}/{account}/installation", headers=headers
+            )
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response.json()
+
+    async def list_installation_repositories(self, installation_id: int) -> list[dict]:
+        items: list[dict] = []
+        while True:
+            response = await self._get(
+                installation_id,
+                "/installation/repositories",
+                params={"per_page": 100, "page": len(items) // 100 + 1},
+            )
+            batch = response.json()["repositories"]
+            items.extend(batch)
+            if len(batch) < 100:
+                return items
+
     async def get_pull_request(
         self, installation_id: int, owner: str, repo: str, number: int
     ) -> dict:

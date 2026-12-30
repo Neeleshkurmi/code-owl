@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -66,6 +67,16 @@ class Settings(BaseSettings):
     index_max_files: int = 3000
     index_max_archive_mb: int = 100
 
+    # Billing. Packs are "credits:price" in the smallest unit, paise for INR.
+    credits_per_review: int = Field(default=1, ge=1)
+    credit_packs: str = "50:19900,200:69900"
+    billing_currency: str = "INR"
+    razorpay_key_id: str = ""
+    razorpay_key_secret: str = ""
+    razorpay_webhook_secret: str = ""
+    # The name in github.com/apps/<slug>, for the "install" link.
+    github_app_slug: str = ""
+
     # Metrics and cost
     metrics_enabled: bool = False
     metrics_token: str = ""
@@ -78,6 +89,11 @@ class Settings(BaseSettings):
         env_file=Path(__file__).resolve().parent / "../../.env",
         extra="ignore",
     )
+
+    @property
+    def packs(self) -> dict[int, int]:
+        pairs = (pack.split(":") for pack in self.credit_packs.split(",") if pack.strip())
+        return {int(credits): int(amount) for credits, amount in pairs}
 
 
 settings = Settings()

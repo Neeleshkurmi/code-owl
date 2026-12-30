@@ -5,15 +5,15 @@
   "duplicates_ignored": 100,
   "errors": 0,
   "webhook_ms": {
-    "p50": 276,
-    "p99": 393,
-    "max": 397
+    "p50": 214,
+    "p99": 334,
+    "max": 338
   },
   "worker_killed_after_reviews": 10,
   "reviews_posted": 50,
   "pull_requests_reviewed": 50,
   "pull_requests_reviewed_twice": 0,
-  "seconds_until_all_reviewed": 18.0,
+  "seconds_until_all_reviewed": 17.9,
   "setup": {
     "workers": 3,
     "reviews_per_worker": 4,

@@ -17,6 +17,7 @@ from app.repositories.review_repository import ReviewRepository
 from app.repositories.review_run_repository import ReviewRunRepository
 from app.schemas.job import ReviewJob
 from app.schemas.review import Finding, ReviewResult
+from app.services.credits import charge_review, refund_review
 from app.services.diff_parser import DiffParser, Hunk
 from app.services.github_installation_service import GitHubInstallationService
 from app.services.github_review_service import GitHubReviewService
@@ -117,14 +118,27 @@ class ReviewProcessor:
         if run.status in ("COMPLETED", "PARTIAL", "SKIPPED"):
             return self._finish("already_reviewed", run.mode or "none")
 
+        # Before any model call. An unpaid review never starts.
+        payer = installation.account_id
+        if not await charge_review(db, payer, run):
+            run.status = "NO_CREDITS"
+            await db.commit()
+            await self._ask_for_credits(job, head_sha)
+            return self._finish("no_credits", "none")
+
         run.base_sha = github_pr["base"]["sha"]
         run.base_branch = github_pr["base"]["ref"]
         await self.runs.mark_running(db, run)
         await db.commit()  # Gives the connection back while the model works.
 
         try:
-            return await self._review(db, job, run, previous, ensure_owner)
+            outcome = await self._review(db, job, run, previous, ensure_owner)
+            # Incomplete, or nothing new that needed the model: no charge.
+            if run.status == "PARTIAL" or not run.prompt_tokens:
+                await refund_review(db, payer, run)
+            return outcome
         except DiffTooLarge:
+            await refund_review(db, payer, run)
             await self.runs.mark_skipped(db, run, "GitHub cannot show a diff this large")
             return self._finish("too_large", "none")
         except LeaseLost:
@@ -133,7 +147,15 @@ class ReviewProcessor:
         except Exception as error:
             await db.rollback()
             await self.runs.mark_failed(db, run, f"{type(error).__name__}: {error}")
+            await refund_review(db, payer, run)
             raise
+
+    async def _ask_for_credits(self, job: ReviewJob, commit_sha: str) -> None:
+        try:
+            await self.publisher.publish_no_credits(job, commit_sha)
+        except Exception:
+            # The review is not coming either way, so do not retry the job.
+            logger.warning("Could not post the credits notice", exc_info=True)
 
     async def _review(
         self,

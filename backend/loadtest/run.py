@@ -71,6 +71,22 @@ def reset(args) -> None:
         connection.execute(text("CREATE SCHEMA public"))
 
 
+def give_credits(args) -> None:
+    """The fake installation belongs to account 1. Exactly one credit a review:
+    a pull request that is charged twice would leave another without a review."""
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(args.postgres.replace("+asyncpg", "+psycopg"))
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO credit_accounts (github_account_id, balance, activated_at, created_at)"
+                " VALUES (1, :credits, now(), now())"
+            ),
+            {"credits": args.prs},
+        )
+
+
 async def wait_for(url: str) -> None:
     async with httpx.AsyncClient() as client:
         for _ in range(100):
@@ -122,6 +138,7 @@ async def main(args) -> dict:
             [sys.executable, "-m", "alembic", "upgrade", "head"],
             cwd=ROOT, env=env, check=True, capture_output=True,
         )  # fmt: skip
+        give_credits(args)
         start("fake", "uvicorn", "loadtest.fake_services:app", "--port", "8612", "--log-level", "warning")
         start("api", "uvicorn", "app.main:app", "--port", "8611", "--log-level", "warning")
         workers = [start(f"worker{i}", "worker.review_worker") for i in range(args.workers)]

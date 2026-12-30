@@ -31,25 +31,51 @@ flowchart LR
 | The API or Redis was down | `worker.redeliver` asks GitHub to resend failed deliveries, up to 4 attempts each |
 | ChromaDB or one agent is down | The review goes ahead without it; a missing agent is named in the summary, and the next push is reviewed from the last complete review |
 
-## Who can call what
+## API
 
-| Endpoint | Needs |
+Every endpoint needs `Authorization: Bearer <login token>`, except where noted.
+"Paid" endpoints answer 402 until the account has added credits once.
+
+| Endpoint | What it does |
 |---|---|
-| `/`, `/health`, `/api/v1/repositories`, `/api/v1/auth/me` | A login token |
-| `/api/v1/webhooks/github` | GitHub's webhook signature |
-| `/metrics` on the API and the worker | `METRICS_TOKEN` |
-| `/api/v1/auth/github/login`, `/callback`, `/token` | Open: this is how a user logs in |
-| `/docs`, `/openapi.json` | Turned off |
+| `GET /api/v1/auth/github/login`, `/github/callback`, `POST /api/v1/auth/token` | Open: log in with GitHub and get the token |
+| `GET /api/v1/auth/me` | The logged-in user |
+| `GET /api/v1/installations` | Accounts where the user installed Code Owl, and the install link |
+| `GET /api/v1/repositories` | Paid: repositories Code Owl is installed on, fresh from GitHub |
+| `GET /api/v1/repositories/{id}` | Paid: one repository |
+| `GET /api/v1/repositories/{id}/pull-requests` | Paid: its pull requests, with review status and number of findings |
+| `GET /api/v1/repositories/{id}/reviews?pull_request=5` | Paid: its reviews with every finding |
+| `GET /api/v1/billing` | Balances, credit packs and prices |
+| `GET /api/v1/billing/history` | Every change of the balance |
+| `POST /api/v1/billing/orders` | Start a payment: `{"credits": 50}` |
+| `POST /api/v1/billing/verify` | Finish it with the three values from Razorpay's checkout |
+| `POST /api/v1/billing/webhook` | Razorpay's signature instead of a login |
+| `POST /api/v1/webhooks/github` | GitHub's signature instead of a login |
+| `GET /metrics` on the API and the worker | `METRICS_TOKEN` instead of a login |
+| `GET /`, `/health` | Status |
 
-Users see only repositories of their own GitHub account. Repositories of an
-organisation stay hidden until login links users to installations.
+`/docs` and `/openapi.json` are turned off. Users see their own GitHub account and
+the organisations they administer; plain members see nothing of an organisation,
+because they may not have access to all of its repositories.
+
+## Credits
+
+A review costs `CREDITS_PER_REVIEW`, taken before the first model call. Without
+enough credits there is no model call, and the pull request gets one comment that
+says why. Failed, incomplete and empty reviews are refunded. Credits belong to the
+GitHub account that installed the App, so they survive a reinstall.
+
+To take payments, create API keys in Razorpay, turn on automatic capture, and add a
+webhook for `order.paid` to `https://<api>/api/v1/billing/webhook`. To add credits
+without a payment: `python -m app.grant_credits <github login> 50`.
 
 ## Run it
 
 Copy `example.env` to `.env`, fill it in, then:
 
 ```bash
-docker compose up --build
+docker compose build api      # the other services use the same image
+docker compose up --no-build
 ```
 
 No GPU is needed: the model is hosted (`OPENAI_BASE_URL`, `OPENAI_API_KEY`) and
@@ -73,9 +99,9 @@ Vercel worker need only `requirements.txt`. Codebase context needs
 | What | Result | File |
 |---|---|---|
 | 50 pull requests at once, 3 deliveries each, one worker killed | 50 reviews, 0 duplicates, 0 errors | [loadtest.json](results/loadtest.json) |
-| Webhook response time in that burst of 150 | p99 393 ms | same file |
+| Webhook response time in that burst of 150 | p99 334 ms | same file |
 | Prompt tokens saved on a re-review | 62.4% overall, 70.2% median | [tokens.json](results/tokens.json) |
-| Three complete reviews of a small real pull request (hosted `gpt-oss-120b`) | 18, 30 and 44 s from webhook to finish, about $0.001 each | [code-owl-test #2](https://github.com/Neeleshkurmi/code-owl-test/pull/2) |
+| Four complete reviews of a small real pull request (hosted `gpt-oss-120b`) | 18, 30, 44 and 44 s from webhook to finish, $0.001 to $0.002 each | [code-owl-test #2](https://github.com/Neeleshkurmi/code-owl-test/pull/2) |
 
 The load test uses a fake GitHub and a fake model, so it measures the service and
 not review quality or model speed. The token result replays this repository's own
