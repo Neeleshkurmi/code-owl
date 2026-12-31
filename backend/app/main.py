@@ -1,4 +1,4 @@
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.health import router as health_router
@@ -8,7 +8,7 @@ from app.api.routes.webhooks import router as webhook_router
 from app.api.routes.billing import router as billing_router
 from app.api.routes.billing import webhook_router as payment_webhook_router
 from app.api.routes.installations import router as installations_router
-from app.api.routes.auth import get_current_user, router as auth_router
+from app.api.routes.auth import get_current_user, send_browsers_to_dashboard, router as auth_router
 from app.api.routes.metrics import router as metrics_router
 
 # The API docs cannot ask for a login, so they are off.
@@ -33,6 +33,8 @@ app.add_middleware(
     allow_methods=['*'],
     allow_headers=['*'],
 )
+
+app.add_exception_handler(HTTPException, send_browsers_to_dashboard)
 
 login_required = [Depends(get_current_user)]
 

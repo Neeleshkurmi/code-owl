@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
@@ -90,6 +91,19 @@ async def github_login():
         path="/api/v1/auth/github",
     )
     return response
+
+
+async def send_browsers_to_dashboard(request: Request, error: HTTPException):
+    """A person who opens the API in a browser, or whose GitHub login fails,
+    gets the dashboard instead of JSON. Programs still get the error."""
+    wants_page = request.method == "GET" and "text/html" in request.headers.get("accept", "")
+    if wants_page and request.url.path == "/api/v1/auth/github/callback":
+        # The dashboard's page for a failed login, with a button to try again.
+        logger.warning("GitHub login failed: %s", error.detail)
+        return RedirectResponse(f"{_frontend_url()}/auth/callback", status.HTTP_302_FOUND)
+    if wants_page and error.status_code == status.HTTP_401_UNAUTHORIZED:
+        return RedirectResponse(f"{_frontend_url()}/login", status.HTTP_302_FOUND)
+    return await http_exception_handler(request, error)
 
 
 @router.get("/github/callback")
