@@ -3,6 +3,10 @@ import os
 import subprocess
 import sys
 
+import pytest
+
+from app.db.database import connect_args
+
 # What Vercel's build runs to find the queue subscriptions of the worker. A
 # library logging during the import must not end up in front of the JSON.
 SCRIPT = """
@@ -28,3 +32,14 @@ def test_worker_import_leaves_stdout_to_vercel():
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == ["code-owl-review-jobs"]
     assert "logged during import" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "driver, options",
+    [
+        ("asyncpg", {"statement_cache_size": 0, "ssl": "require"}),
+        ("psycopg", {"prepare_threshold": None, "sslmode": "require"}),
+    ],
+)
+def test_both_database_drivers_get_options_they_know(driver, options):
+    assert connect_args(f"postgresql+{driver}://u:p@host/db", "require") == options

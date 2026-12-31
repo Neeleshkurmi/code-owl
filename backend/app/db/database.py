@@ -1,3 +1,4 @@
+from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -12,13 +13,18 @@ class Base(DeclarativeBase):
     pass
 
 
+def connect_args(url: str, ssl: str) -> dict:
+    """Connection options without prepared statements, which poolers such as
+    Supabase's reject. The two supported drivers name the options differently."""
+    if make_url(url).get_driver_name() == "psycopg":
+        return {"prepare_threshold": None, "sslmode": ssl}
+    return {"statement_cache_size": 0, "ssl": ssl}
+
+
 engine = create_async_engine(
     settings.database_url,
     echo=settings.debug,
-    connect_args={
-        "statement_cache_size": 0,
-        "ssl": settings.database_ssl,
-    },
+    connect_args=connect_args(settings.database_url, settings.database_ssl),
     pool_size=settings.db_pool_size,
     max_overflow=settings.db_max_overflow,
 )
