@@ -26,7 +26,9 @@ def configure_logging() -> None:
     root = logging.getLogger()
     if any(isinstance(h.formatter, JsonFormatter) for h in root.handlers):
         return
-    handler = logging.StreamHandler(sys.stdout)
+    # Not stdout: Vercel's build imports the worker and parses its stdout as JSON,
+    # so one log line there fails the deploy.
+    handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(JsonFormatter())
     root.addHandler(handler)
     root.setLevel(logging.INFO)

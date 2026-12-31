@@ -53,6 +53,8 @@ async def grant(db: AsyncSession, github_account_id: int, credits: int) -> int:
 async def charge_review(db: AsyncSession, github_account_id: int, run: ReviewRun) -> bool:
     """Take the price of one review before the work starts. False when the
     account cannot pay. A run that is already paid is not charged again."""
+    if not settings.billing_required:
+        return True
     account = await lock_account(db, github_account_id)
     await db.refresh(run)
     price = settings.credits_per_review

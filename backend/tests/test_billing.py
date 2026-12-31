@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from app.api.routes.auth import _make_access_token
+from app.core.config import settings
 from app.db.database import AsyncSessionLocal
 from app.main import app
 from app.models.billing import CreditAccount, CreditEntry
@@ -216,3 +217,14 @@ async def test_organisation_admin_buys_for_the_organisation(db, buyer, shop):
         await http.post("/api/v1/billing/orders", headers=buyer, json=order)
         await paid_webhook(http, amount=69900)
     assert await balance(db, 900) == 200
+
+
+async def test_billing_can_be_switched_off(db, job, buyer, monkeypatch):
+    await empty(db)
+    monkeypatch.setattr(settings, "billing_required", False)
+    assert await ReviewProcessor(github(), FakeLLM()).process(db, job) == "posted"
+    assert await balance(db) == 0 and await kinds(db) == ["grant"]
+    async with client() as http:
+        assert (await http.get("/api/v1/repositories", headers=buyer)).status_code == 200
+        assert (await http.get("/api/v1/repositories")).status_code == 401
+        assert (await http.get("/api/v1/billing", headers=buyer)).json()["accounts"][0]["activated"]

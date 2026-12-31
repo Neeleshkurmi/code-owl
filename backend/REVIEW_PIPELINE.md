@@ -65,6 +65,9 @@ enough credits there is no model call, and the pull request gets one comment tha
 says why. Failed, incomplete and empty reviews are refunded. Credits belong to the
 GitHub account that installed the App, so they survive a reinstall.
 
+`BILLING_REQUIRED=false` turns all of this off: reviews are free and no endpoint
+answers 402. It is on unless you set it.
+
 To take payments, create API keys in Razorpay, turn on automatic capture, and add a
 webhook for `order.paid` to `https://<api>/api/v1/billing/webhook`. To add credits
 without a payment: `python -m app.grant_credits <github login> 50`.

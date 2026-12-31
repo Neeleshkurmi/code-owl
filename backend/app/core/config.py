@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     index_max_archive_mb: int = 100
 
     # Billing. Packs are "credits:price" in the smallest unit, paise for INR.
+    # False lets everyone in and reviews for free. For trying things out.
+    billing_required: bool = True
     credits_per_review: int = Field(default=1, ge=1)
     credit_packs: str = "50:19900,200:69900"
     billing_currency: str = "INR"
