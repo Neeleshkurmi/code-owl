@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -111,3 +113,73 @@ async def test_metrics_token(db):
         assert (await http.get(url)).status_code == 401
         assert (await http.get(url, headers=good)).status_code == 200
     server.shutdown()
+
+
+BROWSER = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+CALLBACK = "/api/v1/auth/github/callback"
+
+
+@pytest.fixture
+def github_login(monkeypatch):
+    """GitHub's side of the login. A code works once, as on GitHub."""
+    codes = {"good"}
+
+    def answer(request):
+        if request.url.path == "/login/oauth/access_token":
+            code = json.loads(request.content)["code"]
+            if code not in codes:
+                return httpx.Response(200, json={"error": "bad_verification_code"})
+            codes.remove(code)
+            return httpx.Response(200, json={"access_token": "t"})
+        if request.url.path == "/user":
+            return httpx.Response(200, json={"id": 7, "login": "octo", "email": "o@x.test"})
+        return httpx.Response(200, json=[])
+
+    class FakeGitHub:
+        async def find_installation(self, name, kind="users"):
+            return {"id": 70, "account": {"id": 7, "login": "octo", "type": "User"}}
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        "app.api.routes.auth.httpx.AsyncClient",
+        lambda **options: real(transport=httpx.MockTransport(answer), **options),
+    )
+    app.dependency_overrides[get_github] = FakeGitHub
+    return lambda: real(
+        transport=httpx.ASGITransport(app=app), base_url="https://test", headers=BROWSER
+    )
+
+
+async def test_login_from_start_to_dashboard(db, github_login):
+    async with github_login() as http:
+        start = await http.get("/api/v1/auth/github/login")
+        state = httpx.URL(start.headers["location"]).params["state"]
+        back = await http.get(CALLBACK, params={"code": "good", "state": state})
+        target = httpx.URL(back.headers["location"])
+        assert (target.host, target.path) == ("localhost", "/auth/callback")
+
+        code = {"code": target.params["code"]}
+        token = (await http.post("/api/v1/auth/token", json=code)).json()["access_token"]
+        me = await http.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert me.json()["github_login"] == "octo"
+        assert (await http.post("/api/v1/auth/token", json=code)).status_code == 401
+
+
+async def test_failed_login_goes_to_the_dashboard(db, github_login):
+    async with github_login() as http:
+        start = await http.get("/api/v1/auth/github/login")
+        state = httpx.URL(start.headers["location"]).params["state"]
+        for params in ({"code": "used", "state": state}, {"code": "good", "state": "wrong"}):
+            reply = await http.get(CALLBACK, params=params)
+            assert reply.status_code == 302
+            assert reply.headers["location"] == "http://localhost/auth/callback"
+
+
+async def test_browsers_without_a_login_go_to_the_dashboard(db):
+    async with client() as http:
+        for path in ("/", "/health", "/api/v1/repositories"):
+            reply = await http.get(path, headers=BROWSER)
+            assert (reply.status_code, reply.headers["location"]) == (302, "http://localhost/login")
+            assert not reply.content
+        assert (await http.get("/", headers={"Accept": "*/*"})).status_code == 401
+        assert (await http.post("/api/v1/billing/orders", headers=BROWSER, json={})).status_code == 401
